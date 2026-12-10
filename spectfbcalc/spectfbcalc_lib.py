@@ -348,13 +348,13 @@ class Experiment:
         """
         file_dict = {}
         for var in self.raw_variables:
-            base_folder = self.orig_dir / self.variable_mapping[var]
+            #base_folder = self.orig_dir / self.variable_mapping[var]
 
             pattern = f"{self.variable_mapping[var]}*.nc"
-            files = sorted(base_folder.glob(pattern))
+            files = sorted(self.orig_dir.glob(pattern))
         
             if not files:
-                files = sorted(base_folder.glob(f"**/{pattern}"))
+                files = sorted(self.orig_dir.glob(f"**/{pattern}"))
             if not files:
                 raise FileNotFoundError(f"No files found for variable {var}")
             
@@ -414,7 +414,15 @@ class Experiment:
                 rename_coords['time_counter'] = 'time'
             if 'pressure_levels' in ds_tmp.coords or 'pressure_levels' in ds_tmp.dims:
                 rename_coords['pressure_levels'] = 'plev'
-                
+            if 'pressure_level' in ds_tmp.coords or 'pressure_level' in ds_tmp.dims:
+                rename_coords['pressure_level'] = 'plev'
+            if 'valid_time' in ds_tmp.coords or 'valid_time' in ds_tmp.dims:
+                rename_coords['valid_time'] = 'time'
+            if 'longitude' in ds_tmp.coords or 'longitude' in ds_tmp.dims:
+                rename_coords['longitude'] = 'lon'
+            if 'latitude' in ds_tmp.coords or 'latitude' in ds_tmp.dims:
+                rename_coords['latitude'] = 'lat'
+            
             if rename_coords:
                 ds_tmp = ds_tmp.rename(rename_coords)
 
@@ -2177,7 +2185,7 @@ def month_calc(anom: xr.DataArray, k: xr.DataArray) -> xr.DataArray:
 ############ RADIATIVE ANOMALY FUNCTIONS #############
 #PLANCK SURFACE
 
-def Rad_anomaly_planck_surf(experiment: Experiment, kernel: Kernel, cart_out: str, use_land_sea_mask: bool = False, save_pattern: bool = False) -> dict[tuple[str, str], xr.DataArray]:
+def Rad_anomaly_planck_surf(experiment: Experiment, kernel: Kernel, cart_out: str, use_land_sea_mask: bool = False, save_pattern: bool = False, save_bands: list[float] | None = None) -> dict[tuple[str, str], xr.DataArray]:
     """
     Compute the Planck surface radiation anomaly using climate model data and radiative kernels.
 
@@ -2236,11 +2244,18 @@ def Rad_anomaly_planck_surf(experiment: Experiment, kernel: Kernel, cart_out: st
 
         #Save full dRt pattern before global averaging
         if save_pattern: 
-            print('in save patt')
-            dRt.load()
-            dRt.name = "dRt"
-            dRt.attrs["description"] = f"{tip} surface Planck dRt pattern"
-            dRt.to_netcdf(cart_out + "dRt_planck-surf_pattern_" + tip +".nc", format="NETCDF4")
+            if save_bands is not None and kernel.name == 'SPECTRAL':
+                for f in save_bands:
+                    dRt_band = dRt.sel(freq=f)
+                    dRt_band.load()
+                    dRt_band.name = "dRt"
+                    dRt_band.attrs["description"] = f"{tip} surface Planck dRt pattern, freq={f} cm⁻¹"
+                    dRt_band.to_netcdf(cart_out + f"dRt_planck-surf_pattern_{tip}_freq{int(f)}.nc", format="NETCDF4")
+            else:
+                dRt.load()
+                dRt.name = "dRt"
+                dRt.attrs["description"] = f"{tip} surface Planck dRt pattern"
+                dRt.to_netcdf(cart_out + "dRt_planck-surf_pattern_" + tip +".nc", format="NETCDF4")
 
         
         #Then compute and save global mean
@@ -2257,7 +2272,7 @@ def Rad_anomaly_planck_surf(experiment: Experiment, kernel: Kernel, cart_out: st
 
 #PLANK-ATMO AND LAPSE RATE WITH VARYING TROPOPAUSE
 
-def Rad_anomaly_planck_atm_lr(experiment: Experiment, kernel: Kernel, cart_out: str, use_strat_mask: bool = True, save_pattern: bool = False, use_land_sea_mask: bool = False,  planck_ts_unif = True) -> dict[tuple[str, str], xr.DataArray]:
+def Rad_anomaly_planck_atm_lr(experiment: Experiment, kernel: Kernel, cart_out: str, use_strat_mask: bool = True, save_pattern: bool = False, use_land_sea_mask: bool = False, save_bands: list[float] | None = None,  planck_ts_unif = True) -> dict[tuple[str, str], xr.DataArray]:
     """
     Computes atmospheric Planck and lapse-rate radiation anomalies using climate model data and radiative kernels.
 
@@ -2341,13 +2356,26 @@ def Rad_anomaly_planck_atm_lr(experiment: Experiment, kernel: Kernel, cart_out: 
 
         #Save full dRt pattern before global averaging
         if save_pattern:
-            dRt_unif.name = "dRt_atmo"
-            dRt_unif.attrs["description"] = f"{tip} atmosperic Planck dRt pattern"
-            dRt_unif.to_netcdf(cart_out + "dRt_planck-atmo_pattern_" + tip + ".nc", format="NETCDF4")
+            if save_bands is not None and kernel.name == 'SPECTRAL':
+                for f in save_bands:
+                    dRt_unif_band = dRt_unif.sel(freq=f)
+                    dRt_unif_band.name = "dRt_atmo"
+                    dRt_unif_band.attrs["description"] = f"{tip} atmospheric Planck dRt pattern, freq={f} cm⁻¹"
+                    dRt_unif_band.to_netcdf(cart_out + f"dRt_planck-atmo_pattern_{tip}_freq{int(f)}.nc", format="NETCDF4")
 
-            dRt_lr.name = "dRt_lr"
-            dRt_lr.attrs["description"] = f"{tip} lapse-rate dRt pattern"
-            dRt_lr.to_netcdf(cart_out + "dRt_lapse-rate_pattern_" + tip + ".nc", format="NETCDF4")
+                    dRt_lr_band = dRt_lr.sel(freq=f)
+                    dRt_lr_band.name = "dRt_lr"
+                    dRt_lr_band.attrs["description"] = f"{tip} lapse-rate dRt pattern, freq={f} cm⁻¹"
+                    dRt_lr_band.to_netcdf(cart_out + f"dRt_lapse-rate_pattern_{tip}_freq{int(f)}.nc", format="NETCDF4")
+            
+            else:
+                dRt_unif.name = "dRt_atmo"
+                dRt_unif.attrs["description"] = f"{tip} atmosperic Planck dRt pattern"
+                dRt_unif.to_netcdf(cart_out + "dRt_planck-atmo_pattern_" + tip + ".nc", format="NETCDF4")
+
+                dRt_lr.name = "dRt_lr"
+                dRt_lr.attrs["description"] = f"{tip} lapse-rate dRt pattern"
+                dRt_lr.to_netcdf(cart_out + "dRt_lapse-rate_pattern_" + tip + ".nc", format="NETCDF4")
 
         #Then compute and save global mean
         dRt_unif_glob = ctl.global_mean(dRt_unif)
@@ -2427,7 +2455,7 @@ def Rad_anomaly_albedo(experiment: Experiment, kernel: Kernel, cart_out: str, sa
 
 #W-V COMPUTATION
 
-def Rad_anomaly_wv(experiment: Experiment, control: Experiment, kernel: Kernel, cart_out: str, use_strat_mask: bool = True, save_pattern: bool = False, use_land_sea_mask: bool = False) -> dict[tuple[str, str], xr.DataArray]:
+def Rad_anomaly_wv(experiment: Experiment, control: Experiment, kernel: Kernel, cart_out: str, use_strat_mask: bool = True, save_pattern: bool = False, use_land_sea_mask: bool = False, save_bands: list[float] | None = None) -> dict[tuple[str, str], xr.DataArray]:
     """
     Compute water vapor radiation anomalies using climate model output and radiative kernels.
 
@@ -2543,13 +2571,25 @@ def Rad_anomaly_wv(experiment: Experiment, control: Experiment, kernel: Kernel, 
                 freq = dRt_lw_log['freq']
                 mask_log = ((freq >= 100.) & (freq <= 650.)) | ((freq >= 1250.) & (freq <= 1850.))
                 mask_lin = ~mask_log
-                dRt_lw_log_sel = dRt_lw_log.where(mask_log, drop=True).sortby('freq')
-                dRt_lw_lin_sel = dRt_lw_lin.where(mask_lin, drop=True).sortby('freq')
-                dRt_lw = xr.concat([dRt_lw_log_sel, dRt_lw_lin_sel], dim='freq').sortby('freq')
-                dRt_lw.name = 'water-vapor-lw'
-                dRt_lw.attrs["description"] = f"{tip} water vapor dRt_lw pattern"
-                dRt_lw.to_netcdf(cart_out + "dRt_water-vapor-lw_pattern_" + tip +  ".nc", format="NETCDF4")
 
+                if save_bands is not None:
+                    for f in save_bands:
+                    # Scegli lin o log in base alla freq
+                        if mask_log.sel(freq=f):
+                            dRt_band = dRt_lw_log.sel(freq=f)
+                        else:
+                            dRt_band = dRt_lw_lin.sel(freq=f)
+                        dRt_band.name = 'water-vapor-lw'
+                        dRt_band.attrs["description"] = f"{tip} water vapor dRt_lw pattern, freq={f} cm⁻¹"
+                        dRt_band.to_netcdf(cart_out + f"dRt_water-vapor-lw_pattern_{tip}_freq{int(f)}.nc", format="NETCDF4")
+                else:
+                # Comportamento originale
+                    dRt_lw_log_sel = dRt_lw_log.where(mask_log, drop=True).sortby('freq')
+                    dRt_lw_lin_sel = dRt_lw_lin.where(mask_lin, drop=True).sortby('freq')
+                    dRt_lw = xr.concat([dRt_lw_log_sel, dRt_lw_lin_sel], dim='freq').sortby('freq')
+                    dRt_lw.name = 'water-vapor-lw'
+                    dRt_lw.attrs["description"] = f"{tip} water vapor dRt_lw pattern"
+                    dRt_lw.to_netcdf(cart_out + "dRt_water-vapor-lw_pattern_" + tip + ".nc", format="NETCDF4")
         print('Before WV computation')
 
         if kernel.name=='SPECTRAL':
@@ -2703,7 +2743,7 @@ def Rad_anomaly_cloud(experiment: Experiment, cart_out: str, output_lw_sw: bool 
 
 #ALL RAD_ANOM COMPUTATION
 
-def calc_anoms(experiment: Experiment, control: Experiment, kernel: Kernel, cart_out: str, use_strat_mask: bool = True, use_land_sea_mask: bool = False, save_pattern: bool = False, force_recompute: bool = True) -> tuple[dict, dict, dict, dict, dict | xr.DataArray]:
+def calc_anoms(experiment: Experiment, control: Experiment, kernel: Kernel, cart_out: str, use_strat_mask: bool = True, use_land_sea_mask: bool = False, save_pattern: bool = False, save_bands: list[float] | None = None,  force_recompute: bool = True) -> tuple[dict, dict, dict, dict, dict | xr.DataArray]:
     """
     Compute or load all radiative kernel-based anomaly components.
 
@@ -2750,7 +2790,7 @@ def calc_anoms(experiment: Experiment, control: Experiment, kernel: Kernel, cart
     print('planck surf')
     path = os.path.join(cart_out, "dRt_planck-surf_global_clr.nc")
     if not os.path.exists(path) or force_recompute:
-        anom_ps = Rad_anomaly_planck_surf(experiment, kernel, cart_out, use_land_sea_mask, save_pattern)
+        anom_ps = Rad_anomaly_planck_surf(experiment, kernel, cart_out, use_land_sea_mask, save_pattern, save_bands)
     else:
         print(f'Reading already computed anomaly from {path}')
         anom_ps = xr.open_dataset(path)
@@ -2758,7 +2798,7 @@ def calc_anoms(experiment: Experiment, control: Experiment, kernel: Kernel, cart
     print('planck atm')
     path = os.path.join(cart_out, "dRt_planck-atmo_global_clr.nc")
     if not os.path.exists(path) or force_recompute:
-        anom_pal = Rad_anomaly_planck_atm_lr(experiment, kernel, cart_out, use_strat_mask, save_pattern, use_land_sea_mask)
+        anom_pal = Rad_anomaly_planck_atm_lr(experiment, kernel, cart_out, use_strat_mask, save_pattern, use_land_sea_mask, save_bands)
     else:
         print(f'Reading already computed anomaly from {path}')
         anom_pal = xr.open_dataset(path)
@@ -2777,7 +2817,7 @@ def calc_anoms(experiment: Experiment, control: Experiment, kernel: Kernel, cart
     else:
         path = os.path.join(cart_out, "dRt_water-vapor-lw_global_clr.nc")
     if not os.path.exists(path) or force_recompute:
-        anom_wv = Rad_anomaly_wv(experiment, control, kernel, cart_out, use_strat_mask, save_pattern, use_land_sea_mask)
+        anom_wv = Rad_anomaly_wv(experiment, control, kernel, cart_out, use_strat_mask, save_pattern, use_land_sea_mask, save_bands)
     else:
         print(f'Reading already computed anomaly from {path}')
         anom_wv = xr.open_dataset(path) 
